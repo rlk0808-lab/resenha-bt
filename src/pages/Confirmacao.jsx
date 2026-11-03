@@ -323,38 +323,22 @@ export default function Confirmacao({ session }) {
     } catch (e) { console.error("Erro ao notificar confirmação:", e); }
   }
 
-  async function notificarPromovido(jogadorId) {
-    try {
-      await enviarPush({
-        jogadorIds: [jogadorId],
-        title: "Vaga aberta! 🎾",
-        body: "Você foi promovido da lista de espera para a lista principal.",
-        url: "/confirmacao",
-      });
-    } catch (e) { console.error("Erro ao notificar promovido:", e); }
-  }
-
   async function cancelarPresenca() {
     if (!confirmacao) return;
     if (!confirm("Deseja cancelar sua confirmação?")) return;
     setProcessando(true);
-    // RPC (SECURITY DEFINER) em vez de delete+update direto: a policy de
-    // UPDATE de `confirmacoes` agora é admin-only, então promover o
-    // próximo da espera precisa passar pelo servidor (ver migration
-    // 20260825120000_fecha_rls_cadastros_confirmacoes_jogos.sql).
-    const { data: promovidoJogadorId, error } = await supabase.rpc("cancelar_confirmacao", { p_confirmacao_id: confirmacao.id });
+    // RPC (SECURITY DEFINER): a policy de DELETE/UPDATE de `confirmacoes` é
+    // restrita, então o cancelamento passa pelo servidor. Não sobe ninguém da
+    // espera — os admins são avisados e decidem (ver migration
+    // 20261103120000_cancelar_sem_subida_automatica.sql).
+    const { error } = await supabase.rpc("cancelar_confirmacao", { p_confirmacao_id: confirmacao.id });
     if (error) {
       mostrarMensagem("Erro ao cancelar: " + error.message, "erro");
     } else {
       if (confirmacao.status === "confirmado") {
-        await avisarAdminsSaidaLista({ rodada: rodadaAtual, promovidoJogadorId });
+        await avisarAdminsSaidaLista({ rodada: rodadaAtual });
       }
-      if (promovidoJogadorId) {
-        await notificarPromovido(promovidoJogadorId);
-        mostrarMensagem("Confirmação cancelada. O próximo da espera foi promovido.", "info");
-      } else {
-        mostrarMensagem("Confirmação cancelada.", "info");
-      }
+      mostrarMensagem("Confirmação cancelada.", "info");
       setConfirmacao(null);
       await carregarConfirmacoes(rodadaAtual.id, jogador);
     }

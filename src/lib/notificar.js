@@ -21,12 +21,12 @@ export async function enviarPush({ jogadorIds, title, body, url }) {
 }
 
 // Avisa os admins (push) quando alguém sai da lista PRINCIPAL de uma rodada,
-// pra decidirem se falta procurar outro jogador. Chamar logo depois do RPC
-// cancelar_confirmacao, só quando a confirmação cancelada era 'confirmado'
-// (sair da espera não abre vaga). `promovidoJogadorId` é o retorno do RPC:
-// quem subiu da espera automaticamente, ou null se a espera estava vazia.
+// pra decidirem se sobem alguém da espera ou procuram outro jogador. Chamar
+// logo depois do RPC cancelar_confirmacao, só quando a confirmação cancelada
+// era 'confirmado' (sair da espera não abre vaga). Ninguém sobe sozinho: o
+// aviso mostra quem é o primeiro da espera, e a promoção é manual no Admin.
 // Nunca lança — o aviso é secundário e não pode quebrar o cancelamento.
-export async function avisarAdminsSaidaLista({ rodada, promovidoJogadorId }) {
+export async function avisarAdminsSaidaLista({ rodada }) {
   try {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user || !rodada) return
@@ -38,17 +38,14 @@ export async function avisarAdminsSaidaLista({ rodada, promovidoJogadorId }) {
     const destinatarios = (admins || []).filter(a => a.user_id !== user.id).map(a => a.id)
     if (!saiu || destinatarios.length === 0) return
 
-    let promovidoNome = null
-    if (promovidoJogadorId) {
-      const { data: p } = await supabase.from('jogadores').select('nome').eq('id', promovidoJogadorId).limit(1)
-      promovidoNome = p?.[0]?.nome || null
-    }
-    const { count: naEspera } = await supabase.from('confirmacoes')
-      .select('id', { count: 'exact', head: true }).eq('rodada_id', rodada.id).eq('status', 'espera')
+    const { data: espera } = await supabase.from('confirmacoes')
+      .select('created_at, jogadores(nome)').eq('rodada_id', rodada.id).eq('status', 'espera')
+      .order('created_at', { ascending: true })
+    const primeiro = espera?.[0]?.jogadores?.nome
 
     const nomeRod = rodada.tipo === 'qualify' ? 'Qualify' : `Rodada ${rodada.numero}`
-    const desfecho = promovidoJogadorId
-      ? `${promovidoNome || 'O primeiro da espera'} subiu da lista de espera${naEspera ? ` (restam ${naEspera} na espera)` : ''}.`
+    const desfecho = primeiro
+      ? `Primeiro da espera: ${primeiro} (${espera.length} na espera). Decidam se sobe alguém ou se procuram outro jogador.`
       : 'Não há ninguém na lista de espera — é preciso procurar outro jogador.'
 
     await enviarPush({
