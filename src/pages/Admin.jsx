@@ -113,6 +113,9 @@
     const [vinculacoes, setVinculacoes] = useState({});
     const [atletas, setAtletas] = useState([]);
     const [loadingAtletas, setLoadingAtletas] = useState(false);
+    const [novoAtletaNome, setNovoAtletaNome] = useState("");
+    const [novoAtletaChave, setNovoAtletaChave] = useState("prata");
+    const [criandoAtleta, setCriandoAtleta] = useState(false);
     const [punicoes, setPunicoes] = useState([]);
     const [loadingPunicoes, setLoadingPunicoes] = useState(false);
     const [processandoPunicaoId, setProcessandoPunicaoId] = useState(null);
@@ -1117,6 +1120,25 @@
       const { data } = await supabase.from("jogadores").select("*").order("nome", { ascending: true });
       setAtletas(data || []);
       setLoadingAtletas(false);
+    }
+
+    // Cria um atleta sem acesso ao app (user_id nulo) — mesmo formato dos
+    // jogadores criados à mão: ativo, sem apelido. Quando ele se cadastrar,
+    // o cadastro é vinculado a este perfil na aba Aprovações.
+    async function criarAtleta() {
+      const nome = novoAtletaNome.trim().replace(/\s+/g, " ");
+      if (!nome) { mostrarMensagem("Informe o nome do atleta.", "erro"); return; }
+      setCriandoAtleta(true);
+      const { error } = await supabase.from("jogadores").insert({ nome, chave: novoAtletaChave, ativo: true });
+      if (error) {
+        // 23505 = índice único de nome (lower(trim(nome))).
+        mostrarMensagem(error.code === "23505" ? `Já existe um atleta chamado "${nome}".` : "Erro ao criar atleta: " + error.message, "erro");
+      } else {
+        mostrarMensagem(`✅ Atleta ${nome} criado (${novoAtletaChave}).`);
+        setNovoAtletaNome("");
+        carregarAtletas();
+      }
+      setCriandoAtleta(false);
     }
 
     async function revogarAcesso(jogador) {
@@ -2170,6 +2192,24 @@
               👥 Atletas Cadastrados
               <span style={styles.badgeCount}>{atletas.filter(a => a.user_id).length} com acesso</span>
             </h2>
+            <div style={{ background: "#0f2d1e", border: `1px solid ${borda}`, borderRadius: 10, padding: 12, marginBottom: 14 }}>
+              <span style={styles.label}>➕ Novo atleta (sem acesso ao app)</span>
+              <input
+                value={novoAtletaNome}
+                onChange={(e) => setNovoAtletaNome(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !criandoAtleta) criarAtleta(); }}
+                placeholder="Nome do atleta"
+                maxLength={60}
+                style={{ ...styles.select, width: "100%", boxSizing: "border-box", marginBottom: 10 }}
+              />
+              <div style={{ ...styles.chaveRow, marginBottom: 10 }}>
+                <button onClick={() => setNovoAtletaChave("ouro")} style={{ ...styles.btnChave, ...(novoAtletaChave === "ouro" ? styles.btnOuroAtivo : styles.btnChaveInativo) }}>🥇 Ouro</button>
+                <button onClick={() => setNovoAtletaChave("prata")} style={{ ...styles.btnChave, ...(novoAtletaChave === "prata" ? styles.btnPrataAtivo : styles.btnChaveInativo) }}>🥈 Prata</button>
+              </div>
+              <button onClick={criarAtleta} disabled={criandoAtleta || !novoAtletaNome.trim()} style={{ ...styles.btnSalvar, width: "100%", opacity: criandoAtleta || !novoAtletaNome.trim() ? 0.6 : 1 }}>
+                {criandoAtleta ? "Criando..." : "Criar atleta"}
+              </button>
+            </div>
             {loadingAtletas ? <p style={styles.loadingText}>Carregando...</p>
               : atletas.length === 0 ? <p style={styles.emptyText}>Nenhum atleta cadastrado.</p>
               : atletas.map((a) => (
