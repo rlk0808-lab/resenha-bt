@@ -116,6 +116,7 @@
     const [novoAtletaNome, setNovoAtletaNome] = useState("");
     const [novoAtletaChave, setNovoAtletaChave] = useState("prata");
     const [criandoAtleta, setCriandoAtleta] = useState(false);
+    const [novoAtletaLista, setNovoAtletaLista] = useState("nenhuma"); // nenhuma | confirmado | espera
     const [punicoes, setPunicoes] = useState([]);
     const [loadingPunicoes, setLoadingPunicoes] = useState(false);
     const [processandoPunicaoId, setProcessandoPunicaoId] = useState(null);
@@ -1129,13 +1130,28 @@
       const nome = novoAtletaNome.trim().replace(/\s+/g, " ");
       if (!nome) { mostrarMensagem("Informe o nome do atleta.", "erro"); return; }
       setCriandoAtleta(true);
-      const { error } = await supabase.from("jogadores").insert({ nome, chave: novoAtletaChave, ativo: true });
+      const { data: criado, error } = await supabase.from("jogadores")
+        .insert({ nome, chave: novoAtletaChave, ativo: true }).select("id").single();
       if (error) {
         // 23505 = índice único de nome (lower(trim(nome))).
         mostrarMensagem(error.code === "23505" ? `Já existe um atleta chamado "${nome}".` : "Erro ao criar atleta: " + error.message, "erro");
       } else {
-        mostrarMensagem(`✅ Atleta ${nome} criado (${novoAtletaChave}).`);
+        let resumo = `✅ Atleta ${nome} criado (${novoAtletaChave}).`;
+        const rodadaAberta = rodadas.find(r => r.status === "ativa") || rodadas.find(r => r.status === "proxima");
+        if (novoAtletaLista !== "nenhuma" && rodadaAberta) {
+          const { error: erroLista } = await supabase.rpc("admin_adicionar_confirmacao", {
+            p_jogador_id: criado.id, p_rodada_id: rodadaAberta.id, p_status: novoAtletaLista,
+          });
+          if (erroLista) mostrarMensagem(`Atleta ${nome} criado, mas não entrou na lista: ${erroLista.message}`, "erro");
+          else resumo += ` Entrou na ${nomeRodada(rodadaAberta)} (${novoAtletaLista === "confirmado" ? "lista principal" : "lista de espera"}).`;
+          if (!erroLista) mostrarMensagem(resumo);
+        } else if (novoAtletaLista !== "nenhuma") {
+          mostrarMensagem(`Atleta ${nome} criado, mas não há rodada aberta para colocá-lo.`, "erro");
+        } else {
+          mostrarMensagem(resumo);
+        }
         setNovoAtletaNome("");
+        setNovoAtletaLista("nenhuma");
         carregarAtletas();
       }
       setCriandoAtleta(false);
@@ -2206,8 +2222,14 @@
                 <button onClick={() => setNovoAtletaChave("ouro")} style={{ ...styles.btnChave, ...(novoAtletaChave === "ouro" ? styles.btnOuroAtivo : styles.btnChaveInativo) }}>🥇 Ouro</button>
                 <button onClick={() => setNovoAtletaChave("prata")} style={{ ...styles.btnChave, ...(novoAtletaChave === "prata" ? styles.btnPrataAtivo : styles.btnChaveInativo) }}>🥈 Prata</button>
               </div>
+              <span style={styles.label}>Colocar na {nomeRodada(rodadas.find(r => r.status === "ativa") || rodadas.find(r => r.status === "proxima")) || "rodada aberta"}</span>
+              <div style={{ ...styles.chaveRow, marginBottom: 10 }}>
+                {[["nenhuma", "Só criar"], ["confirmado", "Lista principal"], ["espera", "Espera"]].map(([valor, rotulo]) => (
+                  <button key={valor} onClick={() => setNovoAtletaLista(valor)} style={{ ...styles.btnChave, fontSize: 13, ...(novoAtletaLista === valor ? styles.btnOuroAtivo : styles.btnChaveInativo) }}>{rotulo}</button>
+                ))}
+              </div>
               <button onClick={criarAtleta} disabled={criandoAtleta || !novoAtletaNome.trim()} style={{ ...styles.btnSalvar, width: "100%", opacity: criandoAtleta || !novoAtletaNome.trim() ? 0.6 : 1 }}>
-                {criandoAtleta ? "Criando..." : "Criar atleta"}
+                {criandoAtleta ? "Criando..." : novoAtletaLista === "nenhuma" ? "Criar atleta" : "Criar e colocar na rodada"}
               </button>
             </div>
             {loadingAtletas ? <p style={styles.loadingText}>Carregando...</p>
