@@ -20,6 +20,7 @@ export default function DetalhadoRodadas({ onFechar }) {
       const { data: rods } = await supabase
         .from('rodadas').select('id, numero, tipo')
         .eq('status', 'finalizada').eq('liga', ligaAtual)
+        .neq('tipo', 'qualify') // qualify não grava pontuacao — não é rodada de pontos nem concorre a descarte
         .order('numero', { ascending: true })
       setRodadas(rods || [])
 

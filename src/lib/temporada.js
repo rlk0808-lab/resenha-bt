@@ -9,7 +9,7 @@ export async function buscarLigaAtual() {
 }
 
 async function buscarRodadasDaLiga(liga) {
-  const { data } = await supabase.from('rodadas').select('id, status').eq('liga', liga)
+  const { data } = await supabase.from('rodadas').select('id, status, tipo').eq('liga', liga)
   return data || []
 }
 
@@ -36,7 +36,9 @@ export async function buscarClassificacaoTemporadaAtual({ comDescarte = false, l
   if (!liga) return { liga: null, lista: [] }
 
   const rodadas = await buscarRodadasDaLiga(liga)
-  const rodadasFinalizadas = rodadas.filter(r => r.status === 'finalizada')
+  // Qualify não grava pontuacao — contado como rodada de 0 ponto, ele ocupava
+  // um dos 2 descartes de todo mundo (sobrava só 1 descarte real).
+  const rodadasFinalizadas = rodadas.filter(r => r.status === 'finalizada' && r.tipo !== 'qualify')
   const rodadaIds = comDescarte ? rodadasFinalizadas.map(r => r.id) : rodadas.map(r => r.id)
 
   const [{ data: jogadoresRows }, { data: pontuacaoRows }] = await Promise.all([
