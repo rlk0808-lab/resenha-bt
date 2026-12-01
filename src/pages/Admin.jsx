@@ -477,13 +477,14 @@
         const prataSobemUltimos = vagasAindaRestantes > 0
           ? prataTodos.filter(r => r.posicao >= 7).slice(0, vagasAindaRestantes).map(r => r.jogadores?.nome)
           : [];
-        // Ainda sobrou vaga e a Prata do ranking de referência não tem mais
-        // ninguém pra subir (ex: Rodada 10 teve só a Ouro, sem Prata): sobem os
-        // melhores colocados da Ouro da rodada normal finalizada anterior (R9),
-        // do 1º em diante, entre quem confirmou e ainda não está na Ouro.
+        // EXCEÇÃO SÓ DA RODADA 11 (decisão do grupo): a Rodada 10 teve só a Ouro,
+        // sem Prata. Se ainda sobrou vaga e não há ninguém na Prata de referência
+        // pra subir, sobem os melhores colocados da Ouro da rodada normal
+        // finalizada anterior (R9), do 1º em diante, entre quem confirmou e ainda
+        // não está na Ouro. Nas demais rodadas vale a regra normal acima.
         const vagasFallback = vagasAindaRestantes - prataSobemUltimos.length;
         let fallbackSobem = [];
-        if (vagasFallback > 0) {
+        if (vagasFallback > 0 && rodadaAlvo.numero === 11) {
           const rodFallback = rodadasFinalizadas.find(r => r.tipo === "normal" && r.numero < rodAntRef.numero);
           if (rodFallback) {
             const { data: rankFallback } = await supabase.from("ranking_rodada")
