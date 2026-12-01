@@ -477,7 +477,27 @@
         const prataSobemUltimos = vagasAindaRestantes > 0
           ? prataTodos.filter(r => r.posicao >= 7).slice(0, vagasAindaRestantes).map(r => r.jogadores?.nome)
           : [];
-        const prataSobem = [...prataSobemFixos, ...prataSobemExtras, ...prataSobemUltimos];
+        // Ainda sobrou vaga e a Prata do ranking de referência não tem mais
+        // ninguém pra subir (ex: Rodada 10 teve só a Ouro, sem Prata): sobem os
+        // melhores colocados da Ouro da rodada normal finalizada anterior (R9),
+        // do 1º em diante, entre quem confirmou e ainda não está na Ouro.
+        const vagasFallback = vagasAindaRestantes - prataSobemUltimos.length;
+        let fallbackSobem = [];
+        if (vagasFallback > 0) {
+          const rodFallback = rodadasFinalizadas.find(r => r.tipo === "normal" && r.numero < rodAntRef.numero);
+          if (rodFallback) {
+            const { data: rankFallback } = await supabase.from("ranking_rodada")
+              .select("posicao, jogadores(id, nome)")
+              .eq("rodada_id", rodFallback.id).eq("chave", "ouro")
+              .order("posicao", { ascending: true });
+            const jaNaOuro = new Set([...ouroFicam, ...ouroMantem, ...prataSobemFixos, ...prataSobemExtras, ...prataSobemUltimos]);
+            fallbackSobem = (rankFallback || [])
+              .map(r => r.jogadores?.nome)
+              .filter(nome => nome && nomeConfirmados.has(nome) && !jaNaOuro.has(nome))
+              .slice(0, vagasFallback);
+          }
+        }
+        const prataSobem = [...prataSobemFixos, ...prataSobemExtras, ...prataSobemUltimos, ...fallbackSobem];
         jogadoresOuro = [...ouroFicam, ...ouroMantem, ...prataSobem];
         const nomesOuro = new Set(jogadoresOuro);
 
