@@ -15,6 +15,9 @@ export default function Confirmacao({ session }) {
   const [listaConfirmados, setListaConfirmados] = useState([]);
   const [listaEspera, setListaEspera] = useState([]);
   const [rankingAnterior, setRankingAnterior] = useState({ ouro: [], prata: [] });
+  // Exceção da Rodada 11: ranking da Ouro da rodada normal anterior à de referência (R9),
+  // usado quando sobra vaga na Ouro e não há Prata de referência pra subir.
+  const [rankingOuroFallback, setRankingOuroFallback] = useState([]);
   const [jogouUltimaRodada, setJogouUltimaRodada] = useState(null);
   const [loading, setLoading] = useState(true);
   const [processando, setProcessando] = useState(false);
@@ -78,6 +81,18 @@ export default function Confirmacao({ session }) {
           ouro: rank.filter(r => r.chave === "ouro"),
           prata: rank.filter(r => r.chave === "prata"),
         });
+      }
+      // Exceção só da Rodada 11 (ver calcularPrevia e o fechamento de lista no Admin)
+      const rodFallback = rodada.numero === 11
+        ? anteriores?.find(r => r.tipo === "normal" && r.numero < rodAnt.numero)
+        : null;
+      if (rodFallback) {
+        const { data: rankFb } = await supabase.from("ranking_rodada")
+          .select("posicao, jogadores(id, nome, chave)").eq("rodada_id", rodFallback.id).eq("chave", "ouro")
+          .order("posicao", { ascending: true });
+        setRankingOuroFallback(rankFb || []);
+      } else {
+        setRankingOuroFallback([]);
       }
     }
 
@@ -150,7 +165,7 @@ export default function Confirmacao({ session }) {
   // - Se jogadores da Ouro faltam: sobem mais da Prata (4º, 5º, 6º...)
   // - A partir do 6º faltante da Ouro: 10º, 11º, 12º se mantêm (não descem)
   // - Celso (e outros que desceram) ficam na Prata até a prévia
-  function calcularPrevia(confirmados, rankingAnt, ouroAlvo) {
+  function calcularPrevia(confirmados, rankingAnt, ouroAlvo, fallbackOuro = []) {
     const nomeConfirmados = new Set(confirmados.map(c => c.jogadores?.nome));
 
     // Sem ranking anterior: usa chave atual do banco
@@ -207,10 +222,20 @@ export default function Confirmacao({ session }) {
     const prataSobemUltimos = vagasAindaRestantes > 0
       ? prataTodos.filter(r => r.posicao >= 7).slice(0, vagasAindaRestantes).map(r => ({ nome: r.jogadores?.nome, status: "subiu" }))
       : [];
-    const prataSobem = [...prataSobemFixos, ...prataSobemExtras, ...prataSobemUltimos];
+    // Exceção só da Rodada 11: ainda sobrou vaga e não há mais ninguém na Prata de
+    // referência (a R10 teve só Ouro) — sobem os melhores da Ouro da R9, do 1º em
+    // diante, entre quem confirmou e ainda não está na Ouro (igual ao fechamento no Admin).
+    const vagasFallback = vagasAindaRestantes - prataSobemUltimos.length;
+    const jaNaOuro = new Set([...ouroFicam, ...prataSobemFixos, ...prataSobemExtras, ...ouroMantem, ...prataSobemUltimos].map(j => j.nome));
+    const fallbackSobem = vagasFallback > 0
+      ? fallbackOuro.map(r => r.jogadores?.nome)
+          .filter(nome => nome && nomeConfirmados.has(nome) && !jaNaOuro.has(nome))
+          .slice(0, vagasFallback).map(nome => ({ nome, status: "subiu" }))
+      : [];
+    const prataSobem = [...prataSobemFixos, ...prataSobemExtras, ...prataSobemUltimos, ...fallbackSobem];
 
     // Passo 6: monta Ouro final
-    const ouroFinal = [...ouroFicam, ...prataSobemFixos, ...prataSobemExtras, ...ouroMantem, ...prataSobemUltimos].slice(0, ouroAlvo || 12);
+    const ouroFinal = [...ouroFicam, ...prataSobemFixos, ...prataSobemExtras, ...ouroMantem, ...prataSobemUltimos, ...fallbackSobem].slice(0, ouroAlvo || 12);
     const nomesOuro = new Set(ouroFinal.map(j => j.nome));
 
     // Passo 7: monta Prata final
@@ -244,10 +269,10 @@ export default function Confirmacao({ session }) {
 
   const previaChaves = useMemo(() => {
     if (listaConfirmados.length > 0 || rankingAnterior.ouro.length > 0) {
-      return calcularPrevia(listaConfirmados, rankingAnterior, ouroAlvo);
+      return calcularPrevia(listaConfirmados, rankingAnterior, ouroAlvo, rankingOuroFallback);
     }
     return { ouro: [], prata: [] };
-  }, [listaConfirmados, rankingAnterior, ouroAlvo]);
+  }, [listaConfirmados, rankingAnterior, ouroAlvo, rankingOuroFallback]);
 
   const restantePrazo = useCountdown(calcularPrazoConfirmacao(rodadaAtual));
 
