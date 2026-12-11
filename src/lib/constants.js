@@ -18,6 +18,7 @@ export const TOTAL_RODADAS_LIGA = 12
 // prévia mostrava vagas/subida erradas. Se um formato novo for adicionado,
 // só precisa mudar aqui.
 export const FORMATOS_RODADA = [
+  { label: "16", sub: "8🥇+8🥈", ouro: 8, prata: 8, total: 16 },
   { label: "20", sub: "12🥇+8🥈", ouro: 12, prata: 8, total: 20 },
   { label: "24", sub: "12🥇+12🥈", ouro: 12, prata: 12, total: 24 },
   { label: "28", sub: "12🥇+16🥈", ouro: 12, prata: 16, total: 28 },

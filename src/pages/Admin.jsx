@@ -439,7 +439,11 @@
         const rankPrata = rankAnt.filter(r => r.chave === "prata");
 
         // Os 3 últimos da Ouro descem
-        const ultimosOuro = rankOuro.slice(-3);
+        // Ouro de 12+ : descem os 3 últimos (e sobem 3 da Prata). Ouro menor (formato
+        // 16 = 8 na Ouro): mantém os (alvo - 3) melhores e descem todos os demais,
+        // pra a troca continuar sendo de 3 (3 sobem da Prata).
+        const qtdDescem = ouroAlvo < 12 ? Math.max(3, rankOuro.length - (ouroAlvo - 3)) : 3;
+        const ultimosOuro = rankOuro.slice(-qtdDescem);
         const ouroDescem = new Set(ultimosOuro.map(r => r.jogadores?.nome));
 
         // Ouro que fica (posições 1-9 que confirmaram)

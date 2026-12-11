@@ -177,7 +177,11 @@ export default function Confirmacao({ session }) {
     }
 
     // Passo 1: identifica quem desce (últimos 3 colocados da Ouro)
-    const ultimosOuro = rankingAnt.ouro.slice(-3);
+    // Ouro de 12+ : descem os 3 últimos. Ouro menor (formato 16 = 8 na Ouro): mantém os
+    // (alvo - 3) melhores e descem todos os demais, pra a troca continuar sendo de 3.
+    const alvoOuro = ouroAlvo || 12;
+    const qtdDescem = alvoOuro < 12 ? Math.max(3, rankingAnt.ouro.length - (alvoOuro - 3)) : 3;
+    const ultimosOuro = rankingAnt.ouro.slice(-qtdDescem);
     const ouroDescem = new Set(ultimosOuro.map(r => r.jogadores?.nome));
 
     // Passo 2: Ouro que FICA (posições 1-9 que confirmaram)
