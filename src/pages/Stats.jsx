@@ -48,6 +48,10 @@ export default function Stats() {
   const navigate = useNavigate()
   const [badges, setBadges] = useState([])
   const [jogos, setJogos] = useState([])
+  // Jogos de torneios recreativos (tabela própria, não valem pontos de liga). Só entram
+  // nas estatísticas quando o usuário escolhe 'Recreativo' ou 'Liga + Recreativo'.
+  const [jogosRecreativos, setJogosRecreativos] = useState([])
+  const [origem, setOrigem] = useState('liga') // 'liga' | 'recreativo' | 'tudo'
   const [pontuacao, setPontuacao] = useState([])
   const [jogadores, setJogadores] = useState([])
   const [vitoriasGerais, setVitoriasGerais] = useState([])
@@ -74,6 +78,13 @@ export default function Stats() {
         .not('placar_a', 'is', null)
         .not('placar_b', 'is', null)
       setJogos(jogos || [])
+
+      const { data: recs } = await supabase
+        .from('jogos_recreativos')
+        .select('dupla_a_1, dupla_a_2, dupla_b_1, dupla_b_2, dupla_a_1_id, dupla_a_2_id, dupla_b_1_id, dupla_b_2_id, placar_a, placar_b')
+        .not('placar_a', 'is', null)
+        .not('placar_b', 'is', null)
+      setJogosRecreativos((recs || []).map(j => ({ ...j, chave: 'recreativo', rodada_id: null })))
 
       const { data: p } = await supabase
         .from('pontuacao')
@@ -129,6 +140,10 @@ export default function Stats() {
   // Escopo pela liga selecionada — rodadaIdsRelatorio null = Histórico Total
   // (sem filtro); usado por todas as abas, não só o Relatório.
   const jogosEscopo = rodadaIdsRelatorio ? jogos.filter(j => rodadaIdsRelatorio.has(j.rodada_id)) : jogos
+  // Jogos usados nas estatísticas POR PARTIDA (Mais Stats, Pneu, Relatório). Padrão 'liga' =
+  // exatamente o escopo de antes. Classificação, vitórias gerais, badges e média de pontos
+  // continuam sempre só da liga (torneio recreativo não pontua).
+  const jogosStats = origem === 'liga' ? jogosEscopo : origem === 'recreativo' ? jogosRecreativos : [...jogosEscopo, ...jogosRecreativos]
   const pontuacaoEscopo = rodadaIdsRelatorio ? pontuacao.filter(p => rodadaIdsRelatorio.has(p.rodada_id)) : pontuacao
   const badgesEscopo = rodadaIdsRelatorio ? badges.filter(b => rodadaIdsRelatorio.has(b.rodada_id)) : badges
 
@@ -155,7 +170,7 @@ export default function Stats() {
   // equivalente em `pontuacao`/`ranking_rodada`, então continua vindo de
   // `jogos`, agora protegido pela correção da substituição de jogador)
   const calcPorChave = (chave) => {
-    const jogosChave = chave === 'todos' ? jogosEscopo : jogosEscopo.filter(j => j.chave === chave)
+    const jogosChave = chave === 'todos' ? jogosStats : jogosStats.filter(j => j.chave === chave)
 
     // % de vitórias
     const pctMap = {}
@@ -229,7 +244,7 @@ export default function Stats() {
   }
 
   const [chaveExtra, setChaveExtra] = useState('ouro')
-  const { rankPct, rankSaldo, rankDuplas, rankCarrasco, totalPct, totalSaldo, totalDuplas, totalCarrasco } = calcPorChave(chaveExtra)
+  const { rankPct, rankSaldo, rankDuplas, rankCarrasco, totalPct, totalSaldo, totalDuplas, totalCarrasco } = calcPorChave(origem === 'recreativo' ? 'todos' : chaveExtra)
 
   // Média de pontos por rodada (da tabela pontuacao — sempre por jogador_id)
   const mediaPontos = {}
@@ -248,7 +263,7 @@ export default function Stats() {
 
   // Pneu — conta quantas vezes cada jogador tomou 6x0
   const pneuCount = {}
-  jogosEscopo.forEach(j => {
+  jogosStats.forEach(j => {
     const perdeuA = j.placar_a === 0 && j.placar_b === 6
     const perdeuB = j.placar_b === 0 && j.placar_a === 6
     if (perdeuA) [j.dupla_a_1, j.dupla_a_2].filter(Boolean).forEach(n => { pneuCount[n] = (pneuCount[n] || 0) + 1 })
@@ -262,18 +277,26 @@ export default function Stats() {
   jogadores.forEach(j => { nomeParaId[j.nome] = j.id })
 
   const baseRelatorio = classificacaoRelatorio
-  const porJogadorRelatorio = calcJogosPorJogador(jogosEscopo, nomeParaId)
+  const porJogadorRelatorio = calcJogosPorJogador(jogosStats, nomeParaId)
 
-  const relatorioLista = baseRelatorio.map(j => {
+  // Liga: lista vem da classificação (vitórias/pontos oficiais, por jogador_id) — igual a antes.
+  // Recreativo / Liga + Recreativo: lista vem dos próprios jogos (vitórias contadas por partida);
+  // pontos só existem na liga, então "Recreativo" não mostra pontos.
+  const baseDosJogos = origem === 'liga' ? null : Object.keys(porJogadorRelatorio).map(id => {
+    const jog = jogadores.find(x => x.id === id)
+    const lig = classificacaoRelatorio.find(x => x.id === id)
+    return { id, nome: jog?.nome || '?', foto_url: jog?.foto_url, chave: jog?.chave, pontos: origem === 'tudo' ? (lig?.pontos || 0) : null }
+  })
+  const relatorioLista = (baseDosJogos || baseRelatorio).map(j => {
     const extra = porJogadorRelatorio[j.id] || { jogos: 0, vitorias: 0, saldo: 0 }
-    const vitorias = j.vitorias || 0
+    const vitorias = baseDosJogos ? extra.vitorias : (j.vitorias || 0)
     const derrotas = Math.max(0, extra.jogos - vitorias)
     const pct = extra.jogos > 0 ? Math.round(vitorias / extra.jogos * 100) : 0
     return {
       id: j.id, nome: j.nome, foto: j.foto_url, chave: j.chave,
-      jogos: extra.jogos, vitorias, derrotas, pct, saldo: extra.saldo, pontos: j.pontos || 0,
+      jogos: extra.jogos, vitorias, derrotas, pct, saldo: extra.saldo, pontos: baseDosJogos ? j.pontos : (j.pontos || 0),
     }
-  }).sort((a, b) => (b[ordenacao.campo] - a[ordenacao.campo]) * ordenacao.dir)
+  }).sort((a, b) => ((b[ordenacao.campo] ?? 0) - (a[ordenacao.campo] ?? 0)) * ordenacao.dir)
 
   function ordenarPor(campo) {
     setOrdenacao(prev => prev.campo === campo ? { campo, dir: -prev.dir } : { campo, dir: -1 })
@@ -282,7 +305,7 @@ export default function Stats() {
   function exportarRelatorioCSV() {
     const header = ['Jogador', 'Chave', 'Jogos', 'Vitórias', 'Derrotas', '% Aproveitamento', 'Saldo de Games', 'Pontos']
     const linhas = relatorioLista.map(j => [
-      j.nome, j.chave === 'ouro' ? 'Ouro' : 'Prata', j.jogos, j.vitorias, j.derrotas, j.pct + '%', j.saldo, j.pontos,
+      j.nome, j.chave === 'ouro' ? 'Ouro' : 'Prata', j.jogos, j.vitorias, j.derrotas, j.pct + '%', j.saldo, j.pontos ?? '',
     ])
     const csv = [header, ...linhas]
       .map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'))
@@ -314,6 +337,27 @@ export default function Stats() {
 
       {/* Seletor de liga — vale pra todas as abas abaixo */}
       <SeletorLiga ligas={ligas} selecao={selecao} onSelecionar={setSelecao} />
+
+      {/* Origem dos jogos — só aparece depois do primeiro torneio recreativo com placar */}
+      {jogosRecreativos.length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 1 }}>Jogos considerados</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {[{ key: 'liga', label: '🏆 Liga' }, { key: 'recreativo', label: '🎉 Recreativo' }, { key: 'tudo', label: '➕ Liga + Rec.' }].map(({ key, label }) => (
+              <button key={key} onClick={() => setOrigem(key)} style={{
+                flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 12,
+                background: origem === key ? '#7fb89a' : 'rgba(255,255,255,0.06)',
+                color: origem === key ? '#0d2b1a' : 'rgba(255,255,255,0.5)',
+              }}>{label}</button>
+            ))}
+          </div>
+          {origem !== 'liga' && (
+            <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.35)', marginTop: 6 }}>
+              Vale para "Mais Stats", Pneu e Relatório. Badges, Vitórias, média de pontos e classificação são só da liga — torneio recreativo não pontua.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Abas */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
@@ -417,8 +461,8 @@ export default function Stats() {
       )}
       {aba === 'extra' && (
         <div>
-          {/* Seletor Ouro/Prata */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          {/* Seletor Ouro/Prata (jogos recreativos não têm Ouro/Prata) */}
+          {origem !== 'recreativo' && <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
             {[{ key: 'ouro', label: '🥇 Ouro', cor: '#c9a227' }, { key: 'prata', label: '🥈 Prata', cor: '#8e9eab' }, { key: 'todos', label: '🌐 Todos', cor: '#7fb89a' }].map(({ key, label, cor }) => (
               <button key={key} onClick={() => setChaveExtra(key)} style={{
                 flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 12,
@@ -426,7 +470,7 @@ export default function Stats() {
                 color: chaveExtra === key ? '#0d2b1a' : 'rgba(255,255,255,0.5)',
               }}>{label}</button>
             ))}
-          </div>
+          </div>}
 
           {/* % de vitórias */}
           <div className="card" style={{ marginBottom: 12 }}>
@@ -564,7 +608,7 @@ export default function Stats() {
                       <td style={{ textAlign: 'right', color: '#e74c3c' }}>{j.derrotas}</td>
                       <td style={{ textAlign: 'right', color: 'rgba(255,255,255,0.6)' }}>{j.pct}%</td>
                       <td style={{ textAlign: 'right', color: j.saldo >= 0 ? '#f39c12' : '#e74c3c' }}>{j.saldo > 0 ? '+' : ''}{j.saldo}</td>
-                      <td style={{ textAlign: 'right', color: '#f5c518', fontWeight: 700 }}>{j.pontos}</td>
+                      <td style={{ textAlign: 'right', color: '#f5c518', fontWeight: 700 }}>{j.pontos ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>
