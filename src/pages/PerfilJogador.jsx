@@ -27,6 +27,11 @@ export default function PerfilJogador() {
   const [dadosTotal, setDadosTotal] = useState(DADOS_H2H_VAZIOS)
   const [dadosAtual, setDadosAtual] = useState(DADOS_H2H_VAZIOS) // dados da liga selecionada
   const [jogosComPlacar, setJogosComPlacar] = useState([])
+  // Jogos de torneios recreativos (tabela própria, sem pontos de liga). Só entram nas
+  // estatísticas de partidas quando o usuário escolhe 'Recreativo' ou 'Liga + Rec.'.
+  const [jogosRec, setJogosRec] = useState([])
+  const [rodadaIdsSel, setRodadaIdsSel] = useState(null)
+  const [origem, setOrigem] = useState('liga') // 'liga' | 'recreativo' | 'tudo'
   const [badges, setBadges] = useState([])
   const [h2hAberto, setH2hAberto] = useState(null)
   const [parceiroAberto, setParceiroAberto] = useState(null)
@@ -85,6 +90,10 @@ export default function PerfilJogador() {
     setDadosTotal(calcularStatsDeJogos(comPlacar, jogadorData.nome, jogadorData.id))
     setJogosComPlacar(comPlacar)
 
+    const { data: recs } = await supabase.from('jogos_recreativos').select('*')
+      .or(`dupla_a_1.eq.${nomeFiltro},dupla_a_2.eq.${nomeFiltro},dupla_b_1.eq.${nomeFiltro},dupla_b_2.eq.${nomeFiltro},dupla_a_1_id.eq.${id},dupla_a_2_id.eq.${id},dupla_b_1_id.eq.${id},dupla_b_2_id.eq.${id}`)
+    setJogosRec((recs || []).filter(j => j.placar_a !== null && j.placar_b !== null))
+
     setLoading(false)
   }
 
@@ -104,6 +113,7 @@ export default function PerfilJogador() {
       ])
       setPontosAtual(statsSel.pontos_total)
       setPontosAtualDescarte(statsSelDescarte.pontos_total)
+      setRodadaIdsSel(rodadaIdsSel)
       setDadosAtual(calcularStatsDeJogos(jogosComPlacar.filter(j => rodadaIdsSel.has(j.rodada_id)), jogador.nome, jogador.id))
     }
     carregarSelecao()
@@ -112,7 +122,11 @@ export default function PerfilJogador() {
   if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><div className="spinner" /></div>
   if (!jogador) return <div><button onClick={() => navigate(-1)} style={btnVoltar}>← Voltar</button><p style={{ color: 'rgba(255,255,255,0.4)', textAlign: 'center', padding: 40 }}>Jogador não encontrado.</p></div>
 
-  const dados = selecao === HISTORICO_TOTAL ? dadosTotal : dadosAtual
+  const dadosLiga = selecao === HISTORICO_TOTAL ? dadosTotal : dadosAtual
+  const jogosLigaSel = selecao === HISTORICO_TOTAL || !rodadaIdsSel ? jogosComPlacar : jogosComPlacar.filter(j => rodadaIdsSel.has(j.rodada_id))
+  const dados = origem === 'liga' ? dadosLiga
+    : origem === 'recreativo' ? calcularStatsDeJogos(jogosRec, jogador.nome, jogador.id)
+    : calcularStatsDeJogos([...jogosLigaSel, ...jogosRec], jogador.nome, jogador.id)
   const { jogos: jogosDetalhados, parceiros, adversarios } = dados
   const pontos = selecao === HISTORICO_TOTAL
     ? (modoDescarte ? pontosTotalDescarte : pontosTotal)
@@ -200,14 +214,33 @@ export default function PerfilJogador() {
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 32, color: ouro }}>{pontos}</div>
-            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: 1 }}>pontos</div>
+            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 32, color: ouro }}>{origem === 'recreativo' ? '—' : pontos}</div>
+            <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: 1 }}>{origem === 'liga' ? 'pontos' : origem === 'recreativo' ? 'sem pontos de liga' : 'pontos (liga)'}</div>
           </div>
         </div>
       </div>
 
       {/* Seletor: liga atual, cada liga passada, ou carreira total */}
       <SeletorLiga ligas={ligas} selecao={selecao} onSelecionar={setSelecao} />
+
+      {/* Origem dos jogos — só aparece se o jogador já jogou algum torneio recreativo */}
+      {jogosRec.length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 1 }}>Jogos considerados</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {[{ key: 'liga', label: '🏆 Liga' }, { key: 'recreativo', label: '🎉 Recreativo' }, { key: 'tudo', label: '➕ Liga + Rec.' }].map(({ key, label }) => (
+              <button key={key} onClick={() => setOrigem(key)} style={{
+                flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 12,
+                background: origem === key ? '#7fb89a' : 'rgba(255,255,255,0.06)',
+                color: origem === key ? '#0d2b1a' : 'rgba(255,255,255,0.5)',
+              }}>{label}</button>
+            ))}
+          </div>
+          {origem === 'recreativo' && (
+            <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.35)', marginTop: 6 }}>Só torneios recreativos. A liga selecionada acima não se aplica.</div>
+          )}
+        </div>
+      )}
 
       {/* Toggle Descarte */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', padding: '10px 14px', background: 'rgba(255,255,255,0.04)', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>

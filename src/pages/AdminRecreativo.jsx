@@ -261,8 +261,13 @@ function DetalheTorneio({ torneio, jogadores, aviso, onVoltar, onAtualizado }) {
   function valor(jogo, lado) {
     const e = edicao[jogo.id]
     if (e && e[lado] !== undefined) return e[lado]
-    const v = lado === 'a' ? jogo.placar_a : jogo.placar_b
-    return v === null ? '' : String(v)
+    const v = { a: jogo.placar_a, b: jogo.placar_b, ta: jogo.tie_a, tb: jogo.tie_b }[lado]
+    return v === null || v === undefined ? '' : String(v)
+  }
+  // Tie-break só existe quando o jogo termina 6x5 / 5x6 (mesmo modelo da liga).
+  function precisaTie(jogo) {
+    const a = valor(jogo, 'a'), b = valor(jogo, 'b')
+    return (a === '6' && b === '5') || (a === '5' && b === '6')
   }
   function digitar(jogo, lado, texto) {
     const limpo = texto.replace(/\D/g, '').slice(0, 2)
@@ -274,12 +279,19 @@ function DetalheTorneio({ torneio, jogadores, aviso, onVoltar, onAtualizado }) {
     if ((a === '') !== (b === '')) { aviso('Preencha os dois placares (ou deixe os dois vazios).', 'erro'); return }
     const pa = a === '' ? null : Number(a), pb = b === '' ? null : Number(b)
     if (pa !== null && pa === pb) { aviso('Não pode haver empate no placar.', 'erro'); return }
+    let ta = null, tb = null
+    if (pa !== null && precisaTie(jogo)) {
+      const x = valor(jogo, 'ta'), y = valor(jogo, 'tb')
+      if ((x === '') !== (y === '')) { aviso('Preencha os dois lados do tie-break (ou deixe os dois vazios).', 'erro'); return }
+      if (x !== '') { ta = Number(x); tb = Number(y) }
+    }
+    const dados = { placar_a: pa, placar_b: pb, tie_a: ta, tie_b: tb }
     setSalvando(jogo.id)
-    const { error } = await supabase.from('jogos_recreativos').update({ placar_a: pa, placar_b: pb }).eq('id', jogo.id)
+    const { error } = await supabase.from('jogos_recreativos').update(dados).eq('id', jogo.id)
     setSalvando(null)
     if (error) { aviso('Erro ao salvar placar: ' + error.message, 'erro'); return }
     setEdicao(prev => { const n = { ...prev }; delete n[jogo.id]; return n })
-    setJogos(prev => prev.map(j => j.id === jogo.id ? { ...j, placar_a: pa, placar_b: pb } : j))
+    setJogos(prev => prev.map(j => j.id === jogo.id ? { ...j, ...dados } : j))
   }
 
   async function alternarStatus() {
@@ -376,6 +388,14 @@ function DetalheTorneio({ torneio, jogadores, aviso, onVoltar, onAtualizado }) {
                     <input inputMode="numeric" value={valor(jogo, 'b')} onChange={e => digitar(jogo, 'b', e.target.value)} style={placarInput} />
                     <div style={{ flex: 1, fontSize: 13, color: '#e8f5e9', textAlign: 'right' }}>{jogo.dupla_b_1} + {jogo.dupla_b_2}</div>
                   </div>
+                  {precisaTie(jogo) && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 8 }}>
+                      <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)' }}>tie-break</span>
+                      <input inputMode="numeric" value={valor(jogo, 'ta')} onChange={e => digitar(jogo, 'ta', e.target.value)} placeholder="0" style={{ ...placarInput, width: 36, fontSize: 13, padding: '4px 0' }} />
+                      <span style={{ color: '#5a8a6a', fontSize: 11 }}>x</span>
+                      <input inputMode="numeric" value={valor(jogo, 'tb')} onChange={e => digitar(jogo, 'tb', e.target.value)} placeholder="0" style={{ ...placarInput, width: 36, fontSize: 13, padding: '4px 0' }} />
+                    </div>
+                  )}
                   {edicao[jogo.id] && (
                     <button style={{ ...s.btn, width: '100%', marginTop: 8, padding: '8px 0' }} disabled={salvando === jogo.id} onClick={() => salvarPlacar(jogo)}>
                       {salvando === jogo.id ? 'Salvando...' : 'Salvar placar'}
