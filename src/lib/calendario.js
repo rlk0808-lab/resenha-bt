@@ -1,10 +1,10 @@
 import { nomeRodada } from './rodada'
 
-// Gera e baixa um arquivo .ics da rodada (08h às 12h, Lake Beach Sports).
+// Gera e baixa um arquivo .ics da rodada (padrão 08h, duração de 4h; `horario` da rodada sobrescreve).
 export function gerarIcs(rodada) {
   if (!rodada) return null
-  const inicio = new Date(rodada.data + 'T08:00:00-03:00')
-  const fim = new Date(rodada.data + 'T12:00:00-03:00')
+  const inicio = new Date(rodada.data + 'T' + (rodada.horario || '08:00') + ':00-03:00')
+  const fim = new Date(inicio.getTime() + 4 * 60 * 60 * 1000)
   const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z'
   const uid = `resenha-bt-rodada-${rodada.numero}-${rodada.id}@resenha-bt.vercel.app`
   return [

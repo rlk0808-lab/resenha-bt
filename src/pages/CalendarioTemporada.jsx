@@ -79,6 +79,7 @@ export default function CalendarioTemporada({ onFechar }) {
                       : `Rodada ${r.numero}`}
                   </div>
                   <div style={{ fontSize: 12, color: info.cor, marginTop: 2 }}>{info.emoji} {info.label}</div>
+                  {r.horario && <div style={{ fontSize: 11, color: '#c9a227', marginTop: 2 }}>⏰ {r.horario}</div>}
                   {r.local && <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginTop: 2 }}>📍 {r.local}</div>}
                 </div>
                 <button onClick={() => baixarIcs(r)} title="Adicionar à agenda" style={{
